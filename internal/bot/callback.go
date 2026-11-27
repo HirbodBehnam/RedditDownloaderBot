@@ -2,6 +2,7 @@ package bot
 
 import (
 	"RedditDownloaderBot/pkg/util"
+	"github.com/PaulSonOfLars/gotgbot/v2"
 )
 
 // CallbackButtonData is the data which is sent to us after user clicks on an inline button
@@ -15,6 +16,8 @@ type CallbackButtonData struct {
 	LinkKey int `json:"l"`
 	// Mode might be used for some medias to apply an option
 	Mode CallbackButtonDataMode `json:"m,omitempty"`
+	// Nil until the user chooses whether to include captions for this download.
+	WithCaption *bool `json:"c,omitempty"`
 }
 
 // CallbackButtonDataMode specifies some options of callback data if needed
@@ -30,4 +33,14 @@ const (
 // String returns the json format of CallbackButtonData
 func (c CallbackButtonData) String() string {
 	return util.ToJsonString(c)
+}
+
+func captionKeyboard(data CallbackButtonData) gotgbot.InlineKeyboardMarkup {
+	button := func(text string, withCaption bool) gotgbot.InlineKeyboardButton {
+		data.WithCaption = &withCaption
+		return gotgbot.InlineKeyboardButton{Text: text, CallbackData: data.String()}
+	}
+	return gotgbot.InlineKeyboardMarkup{InlineKeyboard: [][]gotgbot.InlineKeyboardButton{{
+		button("With caption", true), button("Without caption", false),
+	}}}
 }

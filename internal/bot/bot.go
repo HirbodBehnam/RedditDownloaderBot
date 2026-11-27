@@ -82,7 +82,7 @@ func (c *Client) handleMessage(bot *gotgbot.Bot, ctx *ext.Context) error {
 		_, err := ctx.EffectiveChat.SendMessage(bot, "Reddit Downloader Bot v"+common.Version+"\nBy Hirbod Behnam\nSource: https://github.com/HirbodBehnam/RedditDownloaderBot", nil)
 		return err
 	case "/help":
-		_, err := ctx.EffectiveChat.SendMessage(bot, "You can send me Reddit posts or comments. If it’s text only, I’ll send a text message. If it’s an image or video, I’ll upload and send the content along with the title and link.", nil)
+		_, err := ctx.EffectiveChat.SendMessage(bot, "You can send me Reddit posts or comments. If it’s text only, I’ll send a text message. If it’s an image or video, you can choose the quality and whether to include a caption.", nil)
 		return err
 	default:
 		return c.fetchPostDetailsAndSend(bot, ctx)
@@ -114,32 +114,19 @@ func (c *Client) fetchPostDetailsAndSend(bot *gotgbot.Bot, ctx *ext.Context) err
 			toSendText = "No media found."
 			break
 		}
-		// If there is one media quality, download it
-		// Also allow the user to choose between photo or document in image
-		if len(data.Medias) == 1 && data.Type != reddit.FetchResultMediaTypePhoto {
-			switch data.Type {
-			case reddit.FetchResultMediaTypeGif:
-				return c.handleGifUpload(bot, data.Medias[0].Link, data.Title, data.ThumbnailLinks.SelectThumbnail(maxThumbnailDimensions), realPostUrl, data.Description, data.Medias[0].Dim, ctx.EffectiveChat.Id)
-			case reddit.FetchResultMediaTypeVideo:
-				// If the video does have an audio, ask user if they want the audio
-				if _, hasAudio := data.HasAudio(); !hasAudio {
-					// Otherwise, just download the video
-					return c.handleVideoUpload(bot, data.Medias[0].Link, "", data.Title, data.ThumbnailLinks.SelectThumbnail(maxThumbnailDimensions), realPostUrl, data.Description, data.Medias[0].Dim, data.Duration, ctx.EffectiveChat.Id)
-				}
-			default:
-				panic("Shash")
-			}
-		}
 		// Allow the user to select quality
 		toSendText = "Please select the quality."
 		idString := util.UUIDToBase64(uuid.New())
 		audioIndex, _ := data.HasAudio()
-		switch data.Type {
-		case reddit.FetchResultMediaTypePhoto:
+		switch {
+		case len(data.Medias) == 1 && data.Type != reddit.FetchResultMediaTypePhoto:
+			toSendText = "Include a caption?"
+			toSendOpt.ReplyMarkup = captionKeyboard(CallbackButtonData{ID: idString})
+		case data.Type == reddit.FetchResultMediaTypePhoto:
 			toSendOpt.ReplyMarkup = createPhotoInlineKeyboard(idString, data)
-		case reddit.FetchResultMediaTypeGif:
+		case data.Type == reddit.FetchResultMediaTypeGif:
 			toSendOpt.ReplyMarkup = createGifInlineKeyboard(idString, data)
-		case reddit.FetchResultMediaTypeVideo:
+		case data.Type == reddit.FetchResultMediaTypeVideo:
 			toSendOpt.ReplyMarkup = createVideoInlineKeyboard(idString, data)
 		}
 		// Insert the id in cache
@@ -219,8 +206,6 @@ func (c *Client) handleCallback(bot *gotgbot.Bot, ctx *ext.Context) error {
 			log.Println("Recovering from panic:", r)
 		}
 	}()
-	// Delete the message
-	_, _ = bot.DeleteMessage(ctx.EffectiveChat.Id, ctx.EffectiveMessage.GetMessageId(), nil)
 	// Parse the data
 	var data CallbackButtonData
 	err := json.Unmarshal([]byte(ctx.CallbackQuery.Data), &data)
@@ -228,6 +213,16 @@ func (c *Client) handleCallback(bot *gotgbot.Bot, ctx *ext.Context) error {
 		_, err = ctx.EffectiveChat.SendMessage(bot, "Broken callback data", nil)
 		return err
 	}
+	_, _ = bot.AnswerCallbackQuery(ctx.CallbackQuery.Id, nil)
+	if data.WithCaption == nil {
+		_, _, err = bot.EditMessageText("Include a caption?", &gotgbot.EditMessageTextOpts{
+			ChatId: ctx.EffectiveChat.Id, MessageId: ctx.EffectiveMessage.GetMessageId(),
+			ReplyMarkup: captionKeyboard(data),
+		})
+		return err
+	}
+	// Delete the message
+	_, _ = bot.DeleteMessage(ctx.EffectiveChat.Id, ctx.EffectiveMessage.GetMessageId(), nil)
 	// Get the cache from database
 	cachedData, err := c.CallbackCache.GetAndDeleteMediaCache(data.ID)
 	if errors.Is(err, cache.NotFoundErr) {
@@ -235,7 +230,7 @@ func (c *Client) handleCallback(bot *gotgbot.Bot, ctx *ext.Context) error {
 		var album cache.CallbackAlbumCached
 		album, err = c.CallbackCache.GetAndDeleteAlbumCache(data.ID)
 		if err == nil {
-			return c.handleAlbumUpload(bot, album.Album, album.PostLink, ctx.EffectiveChat.Id, data.Mode == CallbackButtonDataModeFile)
+			return c.handleAlbumUpload(bot, album.Album, album.PostLink, ctx.EffectiveChat.Id, data.Mode == CallbackButtonDataModeFile, *data.WithCaption)
 		} else if errors.Is(err, cache.NotFoundErr) {
 			// It does not exist...
 			_, err = ctx.EffectiveChat.SendMessage(bot, "Please resend the link.", nil)
@@ -259,18 +254,23 @@ func (c *Client) handleCallback(bot *gotgbot.Bot, ctx *ext.Context) error {
 		Width:  link.Width,
 		Height: link.Height,
 	}
+	caption, description := "", ""
+	if *data.WithCaption {
+		caption = addLinkIfNeeded(escapeMarkdown(cachedData.Title), cachedData.PostLink)
+		description = cachedData.Description
+	}
 	// Check the media type
 	switch cachedData.Type {
 	case reddit.FetchResultMediaTypeGif:
-		return c.handleGifUpload(bot, link.Link, cachedData.Title, cachedData.ThumbnailLink, cachedData.PostLink, cachedData.Description, dim, ctx.EffectiveChat.Id)
+		return c.handleGifUpload(bot, link.Link, caption, cachedData.ThumbnailLink, cachedData.PostLink, description, dim, ctx.EffectiveChat.Id)
 	case reddit.FetchResultMediaTypePhoto:
-		return c.handlePhotoUpload(bot, link.Link, cachedData.Title, cachedData.ThumbnailLink, cachedData.PostLink, cachedData.Description, ctx.EffectiveChat.Id, data.Mode == CallbackButtonDataModePhoto)
+		return c.handlePhotoUpload(bot, link.Link, caption, cachedData.ThumbnailLink, cachedData.PostLink, description, ctx.EffectiveChat.Id, data.Mode == CallbackButtonDataModePhoto)
 	case reddit.FetchResultMediaTypeVideo:
 		if data.LinkKey == cachedData.AudioIndex {
-			return c.handleAudioUpload(bot, link.Link, cachedData.Title, cachedData.PostLink, cachedData.Description, cachedData.Duration, ctx.EffectiveChat.Id)
+			return c.handleAudioUpload(bot, link.Link, caption, cachedData.PostLink, description, cachedData.Duration, ctx.EffectiveChat.Id)
 		} else {
 			audioURL := cachedData.Links[cachedData.AudioIndex]
-			return c.handleVideoUpload(bot, link.Link, audioURL.Link, cachedData.Title, cachedData.ThumbnailLink, cachedData.PostLink, cachedData.Description, dim, cachedData.Duration, ctx.EffectiveChat.Id)
+			return c.handleVideoUpload(bot, link.Link, audioURL.Link, caption, cachedData.ThumbnailLink, cachedData.PostLink, description, dim, cachedData.Duration, ctx.EffectiveChat.Id)
 		}
 	}
 	// What

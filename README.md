@@ -28,6 +28,8 @@ Table of Contents
 * Let users choose the quality of images and videos
 * Limit the users who can use it
 
+Choose a quality or file format in Telegram, then tap **With caption** or **Without caption**. The choice applies only to that download, including every item in a gallery. **Without caption** also skips the follow-up post description.
+
 # What this bot cannot do
 
 * Send polls
@@ -121,10 +123,6 @@ You can keep the bot from downloading NSFW posts by setting the following enviro
 ```bash
 export DENY_NSFW=true
 ```
-
-## Disable Media Captions
-
-Set `DISABLE_CAPTIONS=true` and restart the bot to send media without titles, links, gallery captions, or follow-up descriptions. Captions are enabled by default. Text posts and comments still include their text.
 
 ## Disable Post Link
 

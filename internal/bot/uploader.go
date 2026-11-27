@@ -56,7 +56,7 @@ func (c *Client) handleGifUpload(bot *gotgbot.Bot, gifUrl, title, thumbnailUrl, 
 	}
 	// Upload it
 	animationOpt := &gotgbot.SendAnimationOpts{
-		Caption:   addLinkIfNeeded(escapeMarkdown(title), postUrl),
+		Caption:   mediaCaption(title, postUrl),
 		ParseMode: gotgbot.ParseModeMarkdownV2,
 		Width:     dimension.Width,
 		Height:    dimension.Height,
@@ -122,7 +122,7 @@ func (c *Client) handleVideoUpload(bot *gotgbot.Bot, vidUrl, audioUrl, title, th
 	// Upload it
 	videoOpt := &gotgbot.SendVideoOpts{
 		Duration:          duration,
-		Caption:           addLinkIfNeeded(escapeMarkdown(title), postUrl),
+		Caption:           mediaCaption(title, postUrl),
 		ParseMode:         gotgbot.ParseModeMarkdownV2,
 		SupportsStreaming: true,
 		Width:             dimension.Width,
@@ -188,12 +188,12 @@ func (c *Client) handlePhotoUpload(bot *gotgbot.Bot, photoUrl, title, thumbnailU
 	var sentMessage *gotgbot.Message
 	if asPhoto {
 		sentMessage, err = bot.SendPhoto(chatID, fileReaderFromOsFile(tmpFile), &gotgbot.SendPhotoOpts{
-			Caption:   addLinkIfNeeded(escapeMarkdown(title), postUrl),
+			Caption:   mediaCaption(title, postUrl),
 			ParseMode: gotgbot.ParseModeMarkdownV2,
 		})
 	} else {
 		documentOpt := &gotgbot.SendDocumentOpts{
-			Caption:   addLinkIfNeeded(escapeMarkdown(title), postUrl),
+			Caption:   mediaCaption(title, postUrl),
 			ParseMode: gotgbot.ParseModeMarkdownV2,
 		}
 		if tmpThumbnailFile != nil {
@@ -227,6 +227,9 @@ func (c *Client) handleAlbumUpload(bot *gotgbot.Bot, album reddit.FetchResultAlb
 	fileConfigs := make([]gotgbot.InputMedia, 0, len(album.Album))
 	fileLinks := make([]string, 0, len(album.Album))
 	for _, media := range album.Album {
+		if disableCaptions {
+			media.Caption = ""
+		}
 		var tmpFile *os.File
 		var f gotgbot.InputMedia
 		switch media.Type {
@@ -338,7 +341,7 @@ func (c *Client) handleAudioUpload(bot *gotgbot.Bot, audioURL, title, postUrl, d
 	}()
 	// Simply upload it to telegram
 	sentMessage, err := bot.SendAudio(chatID, fileReaderFromOsFile(audioFile), &gotgbot.SendAudioOpts{
-		Caption:   addLinkIfNeeded(escapeMarkdown(title), postUrl),
+		Caption:   mediaCaption(title, postUrl),
 		ParseMode: gotgbot.ParseModeMarkdownV2,
 		Duration:  duration,
 	})

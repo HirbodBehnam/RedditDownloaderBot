@@ -9,6 +9,7 @@ services:
       CLIENT_ID: "Reddit client ID"
       CLIENT_SECRET: "Reddit client secret"
       BOT_TOKEN: "Telegram bot token"
+      DISABLE_CAPTIONS: "${DISABLE_CAPTIONS:-false}"
       REDIS_HOST: redis
       REDIS_PORT: 6379
 

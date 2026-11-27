@@ -13,6 +13,8 @@ import (
 // If this value is false, we will not add the link of the post to each message caption.
 var disableIncludeLinkInCaption = util.ParseEnvironmentVariableBool("DISABLE_LINK_IN_CAPTION")
 
+var disableCaptions = util.ParseEnvironmentVariableBool("DISABLE_CAPTIONS")
+
 // The characters which needs to be escaped based on
 // https://core.telegram.org/bots/api#formatting-options
 var markdownEscaper = strings.NewReplacer("_", "\\_", "*", "\\*", "[", "\\[", "]", "\\]", "(", "\\(", ")", "\\)", "~", "\\~", "`", "\\`", ">", "\\>", "#", "\\#", "+", "\\+", "-", "\\-", "=", "\\=", "|", "\\|", "{", "\\{", "}", "\\}", ".", "\\.", "!", "\\!")
@@ -92,6 +94,13 @@ func addLinkIfNeeded(text, link string) string {
 	return text + "\n\n" + "[🔗 Link](" + link + ")"
 }
 
+func mediaCaption(title, link string) string {
+	if disableCaptions {
+		return ""
+	}
+	return addLinkIfNeeded(escapeMarkdown(title), link)
+}
+
 // escapeMarkdown will escape the characters which are not ok in markdown
 func escapeMarkdown(text string) string {
 	return markdownEscaper.Replace(text)
@@ -129,6 +138,9 @@ func getLinkMapOfFetchResultMediaEntries(entries reddit.FetchResultMediaEntries)
 // Replies to a message. Can optionally use markdown if the description
 // fits in a message.
 func sendPostDescription(bot *gotgbot.Bot, description string, sentMessage *gotgbot.Message, useMarkdown bool) error {
+	if disableCaptions {
+		return nil
+	}
 	var err error = nil
 	if description != "" { // if the description is empty don't do anything
 		if len(description) > maxTextSize {

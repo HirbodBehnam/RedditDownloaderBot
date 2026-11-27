@@ -122,6 +122,10 @@ You can keep the bot from downloading NSFW posts by setting the following enviro
 export DENY_NSFW=true
 ```
 
+## Disable Media Captions
+
+Set `DISABLE_CAPTIONS=true` and restart the bot to send media without titles, links, gallery captions, or follow-up descriptions. Captions are enabled by default. Text posts and comments still include their text.
+
 ## Disable Post Link
 
 The post link is included in the caption by default. You can disable it by setting the following environment variable:

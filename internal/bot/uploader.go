@@ -13,7 +13,7 @@ import (
 )
 
 // handleGifUpload downloads a gif and then uploads it to Telegram
-func (c *Client) handleGifUpload(bot *gotgbot.Bot, gifUrl, title, thumbnailUrl, postUrl, description string, dimension reddit.Dimension, chatID int64) error {
+func (c *Client) handleGifUpload(bot *gotgbot.Bot, gifUrl, caption, thumbnailUrl, postUrl, description string, dimension reddit.Dimension, chatID int64) error {
 	// Inform the user we are doing some shit
 	stopReportChannel := statusReporter(bot, chatID, gotgbot.ChatActionUploadVideo)
 	defer close(stopReportChannel)
@@ -56,7 +56,7 @@ func (c *Client) handleGifUpload(bot *gotgbot.Bot, gifUrl, title, thumbnailUrl, 
 	}
 	// Upload it
 	animationOpt := &gotgbot.SendAnimationOpts{
-		Caption:   addLinkIfNeeded(escapeMarkdown(title), postUrl),
+		Caption:   caption,
 		ParseMode: gotgbot.ParseModeMarkdownV2,
 		Width:     dimension.Width,
 		Height:    dimension.Height,
@@ -75,7 +75,7 @@ func (c *Client) handleGifUpload(bot *gotgbot.Bot, gifUrl, title, thumbnailUrl, 
 }
 
 // handleVideoUpload downloads a video and then uploads it to Telegram
-func (c *Client) handleVideoUpload(bot *gotgbot.Bot, vidUrl, audioUrl, title, thumbnailUrl, postUrl, description string, dimension reddit.Dimension, duration, chatID int64) error {
+func (c *Client) handleVideoUpload(bot *gotgbot.Bot, vidUrl, audioUrl, caption, thumbnailUrl, postUrl, description string, dimension reddit.Dimension, duration, chatID int64) error {
 	// Inform the user we are doing some shit
 	stopReportChannel := statusReporter(bot, chatID, gotgbot.ChatActionUploadVideo)
 	defer close(stopReportChannel)
@@ -122,7 +122,7 @@ func (c *Client) handleVideoUpload(bot *gotgbot.Bot, vidUrl, audioUrl, title, th
 	// Upload it
 	videoOpt := &gotgbot.SendVideoOpts{
 		Duration:          duration,
-		Caption:           addLinkIfNeeded(escapeMarkdown(title), postUrl),
+		Caption:           caption,
 		ParseMode:         gotgbot.ParseModeMarkdownV2,
 		SupportsStreaming: true,
 		Width:             dimension.Width,
@@ -142,7 +142,7 @@ func (c *Client) handleVideoUpload(bot *gotgbot.Bot, vidUrl, audioUrl, title, th
 }
 
 // handleVideoUpload downloads a photo and then uploads it to Telegram
-func (c *Client) handlePhotoUpload(bot *gotgbot.Bot, photoUrl, title, thumbnailUrl, postUrl, description string, chatID int64, asPhoto bool) error {
+func (c *Client) handlePhotoUpload(bot *gotgbot.Bot, photoUrl, caption, thumbnailUrl, postUrl, description string, chatID int64, asPhoto bool) error {
 	// Inform the user we are doing some shit
 	var stopReportChannel chan struct{}
 	if asPhoto {
@@ -188,12 +188,12 @@ func (c *Client) handlePhotoUpload(bot *gotgbot.Bot, photoUrl, title, thumbnailU
 	var sentMessage *gotgbot.Message
 	if asPhoto {
 		sentMessage, err = bot.SendPhoto(chatID, fileReaderFromOsFile(tmpFile), &gotgbot.SendPhotoOpts{
-			Caption:   addLinkIfNeeded(escapeMarkdown(title), postUrl),
+			Caption:   caption,
 			ParseMode: gotgbot.ParseModeMarkdownV2,
 		})
 	} else {
 		documentOpt := &gotgbot.SendDocumentOpts{
-			Caption:   addLinkIfNeeded(escapeMarkdown(title), postUrl),
+			Caption:   caption,
 			ParseMode: gotgbot.ParseModeMarkdownV2,
 		}
 		if tmpThumbnailFile != nil {
@@ -211,7 +211,7 @@ func (c *Client) handlePhotoUpload(bot *gotgbot.Bot, photoUrl, title, thumbnailU
 }
 
 // handleAlbumUpload uploads an album to Telegram
-func (c *Client) handleAlbumUpload(bot *gotgbot.Bot, album reddit.FetchResultAlbum, postUrl string, chatID int64, asFile bool) error {
+func (c *Client) handleAlbumUpload(bot *gotgbot.Bot, album reddit.FetchResultAlbum, postUrl string, chatID int64, asFile, withCaption bool) error {
 	// Report status
 	stopReportChannel := statusReporter(bot, chatID, gotgbot.ChatActionUploadPhoto)
 	defer close(stopReportChannel)
@@ -227,6 +227,9 @@ func (c *Client) handleAlbumUpload(bot *gotgbot.Bot, album reddit.FetchResultAlb
 	fileConfigs := make([]gotgbot.InputMedia, 0, len(album.Album))
 	fileLinks := make([]string, 0, len(album.Album))
 	for _, media := range album.Album {
+		if !withCaption {
+			media.Caption = ""
+		}
 		var tmpFile *os.File
 		var f gotgbot.InputMedia
 		switch media.Type {
@@ -289,11 +292,11 @@ func (c *Client) handleAlbumUpload(bot *gotgbot.Bot, album reddit.FetchResultAlb
 	if len(fileConfigs) == 1 {
 		switch f := fileConfigs[0].(type) {
 		case gotgbot.InputMediaPhoto:
-			lastMessage, err = bot.SendPhoto(chatID, f.Media, nil)
+			lastMessage, err = bot.SendPhoto(chatID, f.Media, &gotgbot.SendPhotoOpts{Caption: f.Caption})
 		case gotgbot.InputMediaVideo:
-			lastMessage, err = bot.SendVideo(chatID, f.Media, nil)
+			lastMessage, err = bot.SendVideo(chatID, f.Media, &gotgbot.SendVideoOpts{Caption: f.Caption})
 		case gotgbot.InputMediaDocument:
-			lastMessage, err = bot.SendDocument(chatID, f.Media, nil)
+			lastMessage, err = bot.SendDocument(chatID, f.Media, &gotgbot.SendDocumentOpts{Caption: f.Caption})
 		default:
 			panic("IMPOSSIBLE")
 		}
@@ -311,6 +314,9 @@ func (c *Client) handleAlbumUpload(bot *gotgbot.Bot, album reddit.FetchResultAlb
 			return err
 		}
 	}
+	if !withCaption {
+		return nil
+	}
 	// Send the title and description
 	titleDescriptionMessageText := "*" + escapeMarkdown(album.Title) + "*"
 	if album.Description != "" {
@@ -321,7 +327,7 @@ func (c *Client) handleAlbumUpload(bot *gotgbot.Bot, album reddit.FetchResultAlb
 }
 
 // handleAudioUpload simply downloads then uploads an audio to Telegram
-func (c *Client) handleAudioUpload(bot *gotgbot.Bot, audioURL, title, postUrl, description string, duration, chatID int64) error {
+func (c *Client) handleAudioUpload(bot *gotgbot.Bot, audioURL, caption, postUrl, description string, duration, chatID int64) error {
 	// Send status
 	stopReportChannel := statusReporter(bot, chatID, gotgbot.ChatActionUploadVoice)
 	defer close(stopReportChannel)
@@ -338,7 +344,7 @@ func (c *Client) handleAudioUpload(bot *gotgbot.Bot, audioURL, title, postUrl, d
 	}()
 	// Simply upload it to telegram
 	sentMessage, err := bot.SendAudio(chatID, fileReaderFromOsFile(audioFile), &gotgbot.SendAudioOpts{
-		Caption:   addLinkIfNeeded(escapeMarkdown(title), postUrl),
+		Caption:   caption,
 		ParseMode: gotgbot.ParseModeMarkdownV2,
 		Duration:  duration,
 	})
